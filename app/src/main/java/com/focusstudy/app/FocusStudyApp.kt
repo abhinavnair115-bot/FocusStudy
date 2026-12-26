@@ -17,6 +17,7 @@ class FocusStudyApp : Application() {
         prefs = PreferencesManager(this)
         database = StudyDatabase(this)
         database.seedSampleDataIfNeeded(prefs)
+        database.pruneOldData()
 
         // Ensure every incomplete topic has an initial date-oriented scheduled date
         val topics = database.getAllTopics()

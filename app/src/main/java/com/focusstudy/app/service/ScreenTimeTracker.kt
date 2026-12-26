@@ -121,11 +121,11 @@ object ScreenTimeTracker {
             .mapValues { (_, sec) -> sec * 1000L }
             .toMutableMap()
 
-        // Include live in-flight foreground session
+        // Include live in-flight foreground session using monotonic elapsedRealtime
         val activePkg = FocusBlockerService.currentForegroundPackage
-        val activeSince = FocusBlockerService.currentForegroundSinceMs
+        val activeSince = FocusBlockerService.currentForegroundSinceElapsedMs
         if (!activePkg.isNullOrBlank() && activeSince > 0L) {
-            val extraMs = (System.currentTimeMillis() - activeSince).coerceIn(0L, 4 * 60 * 60 * 1000L)
+            val extraMs = (android.os.SystemClock.elapsedRealtime() - activeSince).coerceIn(0L, 4 * 60 * 60 * 1000L)
             totals[activePkg] = (totals[activePkg] ?: 0L) + extraMs
         }
         return totals
@@ -164,10 +164,10 @@ object ScreenTimeTracker {
 
             UsageSource.ACCESSIBILITY -> {
                 val dbTotals = db.getDailyAppUsageTotalsSince(sevenDaysAgo.toEpochDay())
-                val activeSince = FocusBlockerService.currentForegroundSinceMs
+                val activeSince = FocusBlockerService.currentForegroundSinceElapsedMs
                 val activePkg = FocusBlockerService.currentForegroundPackage
                 val liveExtraSec = if (!activePkg.isNullOrBlank() && !isSystemNoise(activePkg) && activeSince > 0L) {
-                    ((System.currentTimeMillis() - activeSince) / 1000L).coerceIn(0L, 4 * 60 * 60L)
+                    ((android.os.SystemClock.elapsedRealtime() - activeSince) / 1000L).coerceIn(0L, 4 * 60 * 60L)
                 } else {
                     0L
                 }
@@ -242,7 +242,7 @@ object ScreenTimeTracker {
         return resolved.mapNotNull { info ->
             val pkg = info.activityInfo?.packageName ?: return@mapNotNull null
             if (!seen.add(pkg)) return@mapNotNull null
-            if (pkg == context.packageName || isProtectedSystemApp(pkg)) return@mapNotNull null
+            if (pkg == context.packageName || isProtectedSystemApp(context, pkg)) return@mapNotNull null
             val name = info.loadLabel(pm).toString().ifBlank { resolveAppName(pm, pkg) }
             InstalledAppInfo(
                 packageName = pkg,
@@ -261,24 +261,64 @@ object ScreenTimeTracker {
         }
     }
 
-    fun isProtectedSystemApp(pkg: String): Boolean {
-        val lower = pkg.lowercase()
-        return lower == "com.android.settings" ||
-            lower == "com.android.systemui" ||
-            lower.contains("launcher") ||
-            lower.contains("trebuchet") ||
-            lower.contains("dialer") ||
-            lower.contains("telecom") ||
-            lower.contains("emergency") ||
-            lower.contains("inputmethod") ||
-            lower.contains("permissioncontroller")
+    private val EXACT_PROTECTED_PACKAGES = setOf(
+        "android",
+        "com.android.settings",
+        "com.android.systemui",
+        "com.android.permissioncontroller",
+        "com.google.android.permissioncontroller",
+        "com.android.phone",
+        "com.android.server.telecom",
+        "com.android.dialer",
+        "com.google.android.dialer",
+        "com.samsung.android.dialer",
+        "com.samsung.android.incallui",
+        "com.android.emergency",
+        "com.google.android.packageinstaller",
+        "com.android.packageinstaller"
+    )
+
+    @Volatile
+    private var cachedProtectedPkgs: Set<String> = emptySet()
+
+    @Volatile
+    private var cachedProtectedAtMs: Long = 0L
+
+    /**
+     * Exact system-package allowlist using real OS role resolution (default launcher, default dialer,
+     * active IME) instead of substring checks, preventing distracting apps from bypassing blocking
+     * by putting words like "launcher" or "dialer" inside their package name.
+     */
+    fun isProtectedSystemApp(context: Context, pkg: String): Boolean {
+        if (pkg in EXACT_PROTECTED_PACKAGES) return true
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (cachedProtectedPkgs.isEmpty() || now - cachedProtectedAtMs > 60_000L) {
+            val resolved = mutableSetOf<String>()
+            runCatching {
+                val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                context.packageManager.queryIntentActivities(homeIntent, 0)
+                    .mapNotNull { it.activityInfo?.packageName }
+                    .forEach { resolved.add(it) }
+            }
+            runCatching {
+                val tm = context.getSystemService(Context.TELECOM_SERVICE) as? android.telecom.TelecomManager
+                tm?.defaultDialerPackage?.let { resolved.add(it) }
+            }
+            runCatching {
+                val ime = android.provider.Settings.Secure.getString(
+                    context.contentResolver,
+                    android.provider.Settings.Secure.DEFAULT_INPUT_METHOD
+                )
+                ime?.substringBefore('/')?.takeIf { it.isNotBlank() }?.let { resolved.add(it) }
+            }
+            cachedProtectedPkgs = resolved
+            cachedProtectedAtMs = now
+        }
+        return pkg in cachedProtectedPkgs
     }
 
     private fun isSystemNoise(pkg: String): Boolean {
-        val lower = pkg.lowercase()
-        return lower == "com.android.systemui" ||
-            lower.contains("launcher") ||
-            lower == "android"
+        return pkg == "android" || pkg == "com.android.systemui"
     }
 
     fun categorizeApp(pkg: String, appName: String): AppCategory {

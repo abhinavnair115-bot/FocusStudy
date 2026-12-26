@@ -454,6 +454,21 @@ class StudyDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, null,
         return map
     }
 
+    fun pruneOldData() {
+        val cutoffDay = java.time.LocalDate.now().minusDays(90).toEpochDay()
+        runCatching {
+            writableDatabase.delete("daily_app_usage", "epoch_day < ?", arrayOf(cutoffDay.toString()))
+            writableDatabase.execSQL(
+                """
+                DELETE FROM search_history
+                WHERE id NOT IN (
+                    SELECT id FROM search_history ORDER BY timestamp_millis DESC LIMIT 100
+                )
+                """.trimIndent()
+            )
+        }
+    }
+
     companion object {
         private const val DB_NAME = "focusstudy.db"
         private const val DB_VERSION = 2

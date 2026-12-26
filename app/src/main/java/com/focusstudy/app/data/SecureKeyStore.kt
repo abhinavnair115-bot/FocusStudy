@@ -5,6 +5,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import java.security.KeyStore
+import java.util.Arrays
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -24,6 +25,17 @@ object SecureKeyStore {
     private const val SECURE_PREFS = "focusstudy_secure_prefs"
     private const val FIELD_CIPHERTEXT = "gemini_api_key_ct"
     private const val FIELD_IV = "gemini_api_key_iv"
+    private val SAFE_API_KEY_REGEX = Regex("^[A-Za-z0-9_\\-:.]{10,256}$")
+
+    fun sanitizeApiKey(raw: String): String {
+        val cleaned = raw.replace(Regex("[\\r\\n\\t\\p{Cntrl}\\s]+"), "")
+        return cleaned
+    }
+
+    fun isValidApiKeyFormat(raw: String): Boolean {
+        val cleaned = sanitizeApiKey(raw)
+        return cleaned.isEmpty() || SAFE_API_KEY_REGEX.matches(cleaned)
+    }
 
     private fun getOrCreateKey(): SecretKey {
         val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
@@ -37,6 +49,7 @@ object SecureKeyStore {
         )
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setRandomizedEncryptionRequired(true)
             .setKeySize(256)
             .build()
         generator.init(spec)
@@ -45,19 +58,31 @@ object SecureKeyStore {
 
     fun saveApiKey(context: Context, rawKey: String) {
         val prefs = context.getSharedPreferences(SECURE_PREFS, Context.MODE_PRIVATE)
-        val trimmed = rawKey.trim()
-        if (trimmed.isEmpty()) {
+        val cleaned = sanitizeApiKey(rawKey)
+        if (cleaned.isEmpty()) {
             prefs.edit().remove(FIELD_CIPHERTEXT).remove(FIELD_IV).apply()
             return
         }
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
-        val ct = cipher.doFinal(trimmed.toByteArray(Charsets.UTF_8))
-        val iv = cipher.iv
-        prefs.edit()
-            .putString(FIELD_CIPHERTEXT, Base64.encodeToString(ct, Base64.NO_WRAP))
-            .putString(FIELD_IV, Base64.encodeToString(iv, Base64.NO_WRAP))
-            .apply()
+        require(SAFE_API_KEY_REGEX.matches(cleaned)) { "Invalid API key format" }
+
+        val plainBytes = cleaned.toByteArray(Charsets.UTF_8)
+        try {
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+            val ct = cipher.doFinal(plainBytes)
+            val iv = cipher.iv
+            prefs.edit()
+                .putString(FIELD_CIPHERTEXT, Base64.encodeToString(ct, Base64.NO_WRAP))
+                .putString(FIELD_IV, Base64.encodeToString(iv, Base64.NO_WRAP))
+                .apply()
+        } finally {
+            Arrays.fill(plainBytes, 0.toByte())
+        }
+    }
+
+    fun clearApiKey(context: Context) {
+        val prefs = context.getSharedPreferences(SECURE_PREFS, Context.MODE_PRIVATE)
+        prefs.edit().remove(FIELD_CIPHERTEXT).remove(FIELD_IV).apply()
     }
 
     fun loadApiKey(context: Context): String {
@@ -69,7 +94,12 @@ object SecureKeyStore {
             val iv = Base64.decode(ivB64, Base64.NO_WRAP)
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
-            String(cipher.doFinal(ct), Charsets.UTF_8).trim()
+            val plainBytes = cipher.doFinal(ct)
+            try {
+                sanitizeApiKey(String(plainBytes, Charsets.UTF_8))
+            } finally {
+                Arrays.fill(plainBytes, 0.toByte())
+            }
         }.getOrDefault("")
     }
 

@@ -350,13 +350,28 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---- Settings ----
     fun saveSettings(apiKey: String, screenTimeGoalMin: Int, studyGoalMin: Int) {
-        if (apiKey.isNotBlank() || prefs.hasCustomApiKey()) {
-            prefs.setGeminiApiKey(apiKey)
+        if (apiKey.isNotBlank()) {
+            runCatching { prefs.setGeminiApiKey(apiKey) }
+                .onFailure {
+                    _uiState.update { s -> s.copy(snackbarMessage = "Invalid API key format — existing key unchanged") }
+                    return
+                }
         }
         prefs.setDailyScreenTimeGoalMinutes(screenTimeGoalMin)
         prefs.setDailyStudyGoalMinutes(studyGoalMin)
         viewModelScope.launch(Dispatchers.IO) {
             rebalanceInternal("Settings saved")
+        }
+    }
+
+    fun clearGeminiApiKey() {
+        prefs.clearGeminiApiKey()
+        _uiState.update {
+            it.copy(
+                apiKeyConfigured = false,
+                aiLastInteractionId = null,
+                snackbarMessage = "Saved Gemini API key removed from device"
+            )
         }
     }
 

@@ -76,12 +76,14 @@ object FocusSessionManager {
     }
 
     fun grantEmergencyUnlock(minutes: Int = 5) {
-        val until = System.currentTimeMillis() + minutes * 60_000L
+        val safeMinutes = minutes.coerceIn(1, 5)
+        val until = android.os.SystemClock.elapsedRealtime() + safeMinutes * 60_000L
         _state.update { it.copy(emergencyUnlockUntilMillis = until) }
     }
 
     fun isEmergencyUnlocked(): Boolean {
-        return System.currentTimeMillis() < _state.value.emergencyUnlockUntilMillis
+        val until = _state.value.emergencyUnlockUntilMillis
+        return until > 0L && android.os.SystemClock.elapsedRealtime() < until
     }
 
     fun recordBlockedAttempt(packageName: String) {

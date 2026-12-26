@@ -49,6 +49,8 @@ class BlockedAppActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Prevent overlay apps from spoofing taps over the focus block or emergency-unlock controls
+        window.decorView.filterTouchesWhenObscured = true
         applyIntentExtras(intent)
         val allowEmergency = (application as? FocusStudyApp)?.prefs?.isEmergencyUnlockAllowed() ?: true
 

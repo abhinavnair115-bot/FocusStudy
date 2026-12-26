@@ -3,6 +3,7 @@ package com.focusstudy.app.ui.components
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -17,8 +18,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.focusstudy.app.data.SecureKeyStore
 
 @Composable
 fun SettingsDialog(
@@ -26,9 +29,11 @@ fun SettingsDialog(
     initialScreenTimeGoal: Int,
     initialStudyGoal: Int,
     onDismiss: () -> Unit,
+    onClearApiKey: () -> Unit,
     onSave: (apiKey: String, screenTimeGoal: Int, studyGoal: Int) -> Unit
 ) {
     var apiKey by remember { mutableStateOf("") }
+    var keyError by remember { mutableStateOf<String?>(null) }
     var screenGoal by remember { mutableFloatStateOf(initialScreenTimeGoal.toFloat()) }
     var studyGoal by remember { mutableFloatStateOf(initialStudyGoal.toFloat()) }
 
@@ -39,12 +44,21 @@ fun SettingsDialog(
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     value = apiKey,
-                    onValueChange = { apiKey = it },
+                    onValueChange = {
+                        apiKey = it
+                        keyError = null
+                    },
                     label = {
                         Text(if (hasApiKey) "Gemini API Key (saved — enter to replace)" else "Gemini API Key")
                     },
                     placeholder = { Text("AIza...") },
+                    isError = keyError != null,
+                    supportingText = keyError?.let { msg -> { Text(msg) } },
                     visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        autoCorrect = false
+                    ),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -53,6 +67,11 @@ fun SettingsDialog(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (hasApiKey) {
+                    TextButton(onClick = onClearApiKey) {
+                        Text("Remove saved API key", color = MaterialTheme.colorScheme.error)
+                    }
+                }
 
                 Text(
                     text = "Daily Screen Time Limit Goal: ${screenGoal.toInt()} min",
@@ -78,7 +97,14 @@ fun SettingsDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onSave(apiKey, screenGoal.toInt(), studyGoal.toInt()) }) {
+            Button(onClick = {
+                val cleaned = SecureKeyStore.sanitizeApiKey(apiKey)
+                if (cleaned.isNotEmpty() && !SecureKeyStore.isValidApiKeyFormat(cleaned)) {
+                    keyError = "API key contains invalid characters or length."
+                    return@Button
+                }
+                onSave(cleaned, screenGoal.toInt(), studyGoal.toInt())
+            }) {
                 Text("Save")
             }
         },

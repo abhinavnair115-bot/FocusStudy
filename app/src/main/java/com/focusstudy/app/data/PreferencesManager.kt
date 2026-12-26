@@ -32,6 +32,10 @@ class PreferencesManager(private val context: Context) {
         SecureKeyStore.saveApiKey(context, key)
     }
 
+    fun clearGeminiApiKey() {
+        SecureKeyStore.clearApiKey(context)
+    }
+
     fun getDailyScreenTimeGoalMinutes(): Int =
         prefs.getInt(KEY_SCREEN_TIME_GOAL, 180)
 

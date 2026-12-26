@@ -52,6 +52,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Defend against tapjacking / malicious overlay click-stealing attacks
+        window.decorView.filterTouchesWhenObscured = true
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
@@ -177,6 +179,10 @@ private fun FocusStudyRoot(viewModel: StudyViewModel) {
             initialScreenTimeGoal = state.dailyScreenTimeGoalMinutes,
             initialStudyGoal = state.dailyStudyGoalMinutes,
             onDismiss = { showSettings = false },
+            onClearApiKey = {
+                viewModel.clearGeminiApiKey()
+                showSettings = false
+            },
             onSave = { key, screenGoal, studyGoal ->
                 viewModel.saveSettings(key, screenGoal, studyGoal)
                 showSettings = false
