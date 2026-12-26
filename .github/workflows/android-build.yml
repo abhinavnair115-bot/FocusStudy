@@ -101,17 +101,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           APK_FILE=$(ls dist/*.apk | head -n 1)
-          cat > /tmp/release-notes.md <<EOF
-          Security-hardened release of FocusStudy (${GITHUB_REF_NAME}):
+          cat > /tmp/release-notes.md <<'EOF'
+          Security-hardened release of FocusStudy:
 
-          - **Self-contained screen time & daily limits** tracked locally via \`FocusBlockerService\` (Accessibility) when Android restricts \`PACKAGE_USAGE_STATS\` on sideloaded APKs.
+          - **Self-contained screen time & daily limits** tracked locally via `FocusBlockerService` (Accessibility) when Android restricts `PACKAGE_USAGE_STATS` on sideloaded APKs.
           - **Android Keystore AES-256-GCM encryption** for your Gemini API key (automatically migrates & removes any old plaintext entry).
-          - **Backups disabled** (\`allowBackup=false\` + \`data_extraction_rules.xml\`).
-          - **HTTPS-only enforcement** (\`network_security_config.xml\` for API 26+, no redirects, 2 MB response cap).
-          - **Citation URL scheme validation** (\`https\`/\`http\` only) and sanitized API errors.
+          - **Backups disabled** (`allowBackup=false` + `data_extraction_rules.xml`).
+          - **HTTPS-only enforcement** (`network_security_config.xml` for API 26+, no redirects, 2 MB response cap).
+          - **Citation URL scheme validation** (`https`/`http` only) and sanitized API errors.
           - **Least-privilege CI workflow** with optional production keystore secret support.
           EOF
           gh release create "${GITHUB_REF_NAME}" "$APK_FILE" \
+            --repo "${GITHUB_REPOSITORY}" \
             --title "FocusStudy ${GITHUB_REF_NAME} (Security Hardened)" \
             --notes-file /tmp/release-notes.md \
             --latest
