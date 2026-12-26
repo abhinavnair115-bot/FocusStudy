@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">FocusStudy</string>
+    <string name="developer_by">By Abhinav R Nair</string>
+    <string name="developer_powered">Powered By Antigravity</string>
     <string name="accessibility_service_label">FocusStudy App Blocker</string>
     <string name="accessibility_service_description">Detects foreground app switches to (1) show a focus reminder screen when a distracting app you selected is opened, and (2) record local screen-time durations on this device when Android Usage Access is unavailable. FocusStudy never reads typed text, passwords, messages, or personal screen contents, and never leaves your device with usage history.</string>
 </resources>

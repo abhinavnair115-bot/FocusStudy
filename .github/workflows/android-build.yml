@@ -70,7 +70,7 @@ jobs:
           mkdir -p dist
           VERSION="${GITHUB_REF_NAME}"
           if [[ "$VERSION" != v* ]]; then
-            VERSION="v1.0.2"
+            VERSION="v1.0.3"
           fi
           APK_PATH="dist/FocusStudy-${VERSION}.apk"
           cp app/build/outputs/apk/release/app-release.apk "$APK_PATH"

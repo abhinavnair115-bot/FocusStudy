@@ -342,6 +342,29 @@ fun TodayScreen(
                 AppUsageRow(stat = stat, maxMin = state.usageStatsToday.first().totalMinutesToday.coerceAtLeast(1))
             }
         }
+
+        // Developer Credit Footer
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp, bottom = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = androidx.compose.ui.res.stringResource(com.focusstudy.app.R.string.developer_by),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = androidx.compose.ui.res.stringResource(com.focusstudy.app.R.string.developer_powered),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
     }
 }
 

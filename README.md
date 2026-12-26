@@ -53,3 +53,8 @@ KEYSTORE_FILE=/path/to/release.jks KEYSTORE_PASSWORD=... KEY_ALIAS=... KEY_PASSW
 # Local dev/test compact APK (opt-in debug signing):
 gradle assembleRelease -PuseDebugSign=true
 ```
+
+## Developer Details
+
+- **By Abhinav R Nair**
+- **Powered By Antigravity**
