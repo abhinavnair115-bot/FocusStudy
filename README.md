@@ -27,14 +27,16 @@ Native Android student productivity app built with **Kotlin**, **Jetpack Compose
    - Blocks selected apps during active **Focus Sessions** (backed by a foreground timer service) or once an app exceeds its configured **daily minute limit**.
    - Always exempts System UI, Settings, Launchers, and Phone/Emergency apps so you are never locked out of your device.
 
-## Pre-built Debug APK
+## Pre-built Compact APK (~1.1 MB)
 
-```
-app/build/outputs/apk/debug/app-debug.apk
+Download the latest signed APK from [GitHub Releases](https://github.com/abhinavnair115-bot/FocusStudy/releases/latest), or build locally:
+
+```bash
+gradle assembleRelease   # app/build/outputs/apk/release/app-release.apk (~1.1 MB, R8 shrunk)
 ```
 
 ### Install on Android
-1. Transfer `app-debug.apk` to your Android phone and open it to install (or run `adb install app/build/outputs/apk/debug/app-debug.apk`).
+1. Download `FocusStudy-v1.0.0.apk` to your Android phone and open it to install (or run `adb install app/build/outputs/apk/release/app-release.apk`).
 2. **Grant Usage Access** when prompted in the `Today` tab so real screen time and daily app limits work.
 3. **Enable App Blocker (Accessibility)** in the `Focus` tab.
    - *Android 13+ note for sideloaded APKs:* if the Accessibility toggle is grayed out, open **Settings → Apps → FocusStudy → ⋮ (top right) → Allow restricted settings**, then return to Accessibility settings and turn on **FocusStudy App Blocker**.
@@ -43,7 +45,9 @@ app/build/outputs/apk/debug/app-debug.apk
 ## Build from Source
 
 ```bash
+gradle assembleRelease
+# or for an unminified debug build:
 gradle assembleDebug
 ```
 
-Open the `FocusStudyApp` directory in Android Studio to customize or sign a release APK.
+Open the `FocusStudyApp` directory in Android Studio to customize or configure your own release keystore.
