@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FocusStudy</string>
+    <string name="accessibility_service_label">FocusStudy App Blocker</string>
+    <string name="accessibility_service_description">Detects when a distracting app you selected is opened during an active FocusStudy session or after its daily limit is reached, and displays a focus reminder screen so you can return to studying. FocusStudy never reads typed text, passwords, messages, or personal screen contents.</string>
+</resources>
