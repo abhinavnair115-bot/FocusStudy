@@ -22,13 +22,13 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -336,7 +336,7 @@ fun AiSearchScreen(
                         contentPadding = PaddingValues(0.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        Icon(Icons.Rounded.Send, contentDescription = "Search")
+                        Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Search")
                     }
                 }
             }
@@ -417,7 +417,7 @@ private fun SearchAnswerCard(
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Icon(
-                                    Icons.Rounded.OpenInNew,
+                                    Icons.AutoMirrored.Rounded.OpenInNew,
                                     contentDescription = null,
                                     modifier = Modifier.size(12.dp),
                                     tint = MaterialTheme.colorScheme.primary

@@ -1,11 +1,15 @@
-name: Build Android APK
+name: Build & Release Android APK
 
 on:
   push:
     branches: [ main ]
+    tags: [ 'v*' ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -29,11 +33,27 @@ jobs:
         with:
           gradle-version: '8.8'
 
-      - name: Build Debug APK
-        run: gradle assembleDebug --no-daemon
+      - name: Build Compact APK (R8 shrunk)
+        run: gradle assembleRelease --no-daemon
 
-      - name: Upload Debug APK
+      - name: Rename APK
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk dist/FocusStudy-v1.0.0.apk
+          ls -lh dist/FocusStudy-v1.0.0.apk
+
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: FocusStudy-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: FocusStudy-APK
+          path: dist/FocusStudy-v1.0.0.apk
+
+      - name: Publish GitHub Release on Tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" dist/FocusStudy-v1.0.0.apk \
+            --title "FocusStudy ${GITHUB_REF_NAME} (Android APK)" \
+            --notes "Compact R8-shrunk Android APK of FocusStudy (Kotlin + Jetpack Compose + Material 3). Includes Screen Time Tracker, Date-Oriented Chapter Auto-Scheduler, Gemini AI Study Search (gemini-helium + Google Search grounding), and privacy-minimal App Blocker." \
+            --latest
