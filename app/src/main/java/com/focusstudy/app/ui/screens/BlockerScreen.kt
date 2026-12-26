@@ -126,7 +126,7 @@ fun BlockerScreen(
         }
 
         // Permission Setup Banner
-        if (!state.hasAccessibilityPermission || !state.hasUsagePermission) {
+        if (!state.hasAccessibilityPermission) {
             item {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
@@ -137,25 +137,38 @@ fun BlockerScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "Android Permissions Needed",
+                            text = "Enable App Blocker & Screen Time",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
                         PermissionRow(
-                            label = "App Blocker (Accessibility)",
+                            label = "App Blocker + Usage Tracking (Accessibility)",
                             granted = state.hasAccessibilityPermission,
                             onEnable = { showAccessibilityDisclosure = true }
                         )
                         PermissionRow(
-                            label = "Daily Limits (Usage Access)",
+                            label = "Retroactive OS Usage Stats (Optional)",
                             granted = state.hasUsagePermission,
                             onEnable = { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
                         )
                         Text(
-                            text = "Tip (Android 13+ sideloaded APKs): If Accessibility is grayed out, open App Info → ⋮ menu → Allow restricted settings.",
+                            text = "When Accessibility is enabled, FocusStudy tracks screen time and enforces daily limits automatically — even without Android Usage Access. Android 13+ tip: if a toggle is restricted, open App Info → ⋮ → Allow restricted settings.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        OutlinedButton(
+                            onClick = {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                        data = android.net.Uri.fromParts("package", context.packageName, null)
+                                    }
+                                )
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                        ) {
+                            Text("Open App Info", style = MaterialTheme.typography.labelSmall)
+                        }
                     }
                 }
             }
@@ -173,12 +186,20 @@ fun BlockerScreen(
                     ) {
                         Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = EmeraldSuccess, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "App blocker protection is active on this device",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = EmeraldSuccess
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "App blocker & screen-time tracking active",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = EmeraldSuccess
+                            )
+                            Text(
+                                text = "Source: ${state.usageSource.label}" +
+                                    if (!state.hasUsagePermission) " (no Usage Access needed)" else "",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }

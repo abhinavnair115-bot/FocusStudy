@@ -44,14 +44,18 @@ import com.focusstudy.app.ui.theme.FocusStudyTheme
 
 class BlockedAppActivity : ComponentActivity() {
 
+    private var blockedAppName by mutableStateOf("This app")
+    private var blockReason by mutableStateOf(FocusBlockerService.REASON_FOCUS)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val appName = intent.getStringExtra(EXTRA_APP_NAME) ?: "This app"
-        val reason = intent.getStringExtra(EXTRA_REASON) ?: FocusBlockerService.REASON_FOCUS
+        applyIntentExtras(intent)
         val allowEmergency = (application as? FocusStudyApp)?.prefs?.isEmergencyUnlockAllowed() ?: true
 
         setContent {
             FocusStudyTheme {
+                val appName = blockedAppName
+                val reason = blockReason
                 val focusState by FocusSessionManager.state.collectAsState()
                 var confirmUnlock by remember { mutableStateOf(false) }
 
@@ -195,6 +199,17 @@ class BlockedAppActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        applyIntentExtras(intent)
+    }
+
+    private fun applyIntentExtras(src: Intent?) {
+        blockedAppName = src?.getStringExtra(EXTRA_APP_NAME)?.trim()?.take(60).orEmpty().ifBlank { "This app" }
+        blockReason = src?.getStringExtra(EXTRA_REASON)?.trim()?.take(200).orEmpty().ifBlank { FocusBlockerService.REASON_FOCUS }
     }
 
     companion object {

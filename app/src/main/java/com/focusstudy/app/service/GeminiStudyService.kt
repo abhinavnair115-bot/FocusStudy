@@ -1,5 +1,6 @@
 package com.focusstudy.app.service
 
+import android.net.Uri
 import com.focusstudy.app.data.Citation
 import com.focusstudy.app.data.SearchMessage
 import com.focusstudy.app.data.StudyMode
@@ -7,8 +8,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.io.InputStreamReader
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -17,10 +18,20 @@ object GeminiStudyService {
     private const val ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/interactions"
     private const val MODEL = "gemini-helium"
     private const val API_REVISION = "2026-05-20"
+    private const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024 // 2 MB cap prevents OOM
+    private const val MAX_ERROR_CHARS = 240
 
     sealed class SearchResult {
         data class Success(val message: SearchMessage) : SearchResult()
         data class Error(val reason: String, val needsApiKey: Boolean = false) : SearchResult()
+    }
+
+    fun isSafeWebUrl(raw: String): Boolean {
+        return runCatching {
+            val uri = Uri.parse(raw.trim())
+            val scheme = uri.scheme?.lowercase()
+            (scheme == "https" || scheme == "http") && !uri.host.isNullOrBlank()
+        }.getOrDefault(false)
     }
 
     suspend fun askStudyAssistant(
@@ -38,7 +49,7 @@ object GeminiStudyService {
             )
         }
 
-        val cleanQuery = query.trim()
+        val cleanQuery = query.trim().take(2000)
         if (cleanQuery.isEmpty()) {
             return@withContext SearchResult.Error("Please enter a study question or topic.")
         }
@@ -48,7 +59,7 @@ object GeminiStudyService {
             append("Format responses cleanly with short headings, bullet points, or numbered steps. ")
             append("Style mode: ${mode.label}. ${mode.instructionHint} ")
             if (!topicContext.isNullOrBlank()) {
-                append("Current student study topic: $topicContext. Tailor examples and explanations directly to this topic when relevant. ")
+                append("Current student study topic: ${topicContext.take(200)}. Tailor examples and explanations directly to this topic when relevant. ")
             }
             if (useWebSearch) {
                 append("Use web search when factual verification, up-to-date syllabus info, or authoritative references help answer accurately.")
@@ -69,10 +80,14 @@ object GeminiStudyService {
 
         var conn: HttpURLConnection? = null
         try {
-            conn = (URL(ENDPOINT).openConnection() as HttpURLConnection).apply {
+            val url = URL(ENDPOINT)
+            require(url.protocol.equals("https", ignoreCase = true)) { "HTTPS required" }
+
+            conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 20_000
                 readTimeout = 45_000
+                instanceFollowRedirects = false
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")
                 setRequestProperty("x-goog-api-key", apiKey)
@@ -85,17 +100,16 @@ object GeminiStudyService {
 
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val body = stream?.let { s ->
-                BufferedReader(InputStreamReader(s, Charsets.UTF_8)).use { it.readText() }
-            }.orEmpty()
+            val body = stream?.use { readBoundedUtf8(it, MAX_RESPONSE_BYTES) }.orEmpty()
 
             if (code !in 200..299) {
-                val errMsg = runCatching {
+                val rawErr = runCatching {
                     JSONObject(body).optJSONObject("error")?.optString("message")
-                }.getOrNull().orEmpty().ifBlank { "HTTP $code" }
-                val needsKey = code == 401 || code == 403 || errMsg.contains("API key", ignoreCase = true)
+                }.getOrNull().orEmpty()
+                val safeErr = sanitizeMessage(rawErr.ifBlank { "HTTP $code" }, apiKey)
+                val needsKey = code == 401 || code == 403 || rawErr.contains("API key", ignoreCase = true)
                 return@withContext SearchResult.Error(
-                    reason = "Gemini API error ($code): $errMsg",
+                    reason = "Gemini API error ($code): $safeErr",
                     needsApiKey = needsKey
                 )
             }
@@ -116,7 +130,7 @@ object GeminiStudyService {
                         if (queries != null) {
                             for (q in 0 until queries.length()) {
                                 val qs = queries.optString(q)
-                                if (qs.isNotBlank()) searchQueries.add(qs)
+                                if (qs.isNotBlank()) searchQueries.add(qs.take(120))
                             }
                         }
                     }
@@ -134,10 +148,10 @@ object GeminiStudyService {
                                     for (a in 0 until annotations.length()) {
                                         val ann = annotations.optJSONObject(a) ?: continue
                                         if (ann.optString("type") == "url_citation") {
-                                            val url = ann.optString("url")
-                                            if (url.isNotBlank() && !citationsMap.containsKey(url)) {
-                                                val title = ann.optString("title").ifBlank { url }
-                                                citationsMap[url] = Citation(title = title, url = url)
+                                            val citeUrl = ann.optString("url")
+                                            if (isSafeWebUrl(citeUrl) && !citationsMap.containsKey(citeUrl)) {
+                                                val title = ann.optString("title").ifBlank { citeUrl }.take(80)
+                                                citationsMap[citeUrl] = Citation(title = title, url = citeUrl)
                                             }
                                         }
                                     }
@@ -166,11 +180,38 @@ object GeminiStudyService {
                 )
             )
         } catch (e: Exception) {
-            SearchResult.Error(
-                reason = "Could not reach Gemini AI: ${e.localizedMessage ?: "Check your internet connection."}"
-            )
+            val safeMsg = sanitizeMessage(e.localizedMessage ?: "Check your internet connection.", apiKey)
+            SearchResult.Error(reason = "Could not reach Gemini AI: $safeMsg")
         } finally {
             conn?.disconnect()
+        }
+    }
+
+    private fun readBoundedUtf8(input: InputStream, maxBytes: Int): String {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val read = input.read(buf)
+            if (read == -1) break
+            total += read
+            if (total > maxBytes) {
+                throw IllegalStateException("Response exceeded maximum allowed size.")
+            }
+            out.write(buf, 0, read)
+        }
+        return out.toString(Charsets.UTF_8.name())
+    }
+
+    private fun sanitizeMessage(raw: String, apiKey: String): String {
+        var cleaned = raw.replace(Regex("[\\r\\n\\t\\p{Cntrl}]+"), " ").trim()
+        if (apiKey.length >= 6) {
+            cleaned = cleaned.replace(apiKey, "[REDACTED]")
+        }
+        return if (cleaned.length > MAX_ERROR_CHARS) {
+            cleaned.take(MAX_ERROR_CHARS) + "…"
+        } else {
+            cleaned
         }
     }
 }

@@ -1,53 +1,55 @@
 # FocusStudy (Android)
 
-Native Android student productivity app built with **Kotlin**, **Jetpack Compose**, **Material 3**, **SQLite**, **UsageStatsManager**, **AccessibilityService**, and the **Gemini Interactions API**.
+Native Android student productivity app built with **Kotlin**, **Jetpack Compose**, **Material 3**, **SQLite**, **AccessibilityService**, optional **UsageStatsManager**, and the **Gemini Interactions API**.
 
 ## Features
 
 1. **Screen Time Tracker (`Today` tab)**
-   - Tracks real daily foreground app usage via `UsageStatsManager.queryEvents()`.
-   - Daily screen time goal bar + 7-day bar chart comparing Screen Time vs. Focused Study Time.
-   - Automatic app categorization (`Study`, `Social`, `Video`, `Games`, `Other`).
-   - Clear permission prompt launching `Settings.ACTION_USAGE_ACCESS_SETTINGS` when Usage Access is not yet granted.
+   - **Works with or without `PACKAGE_USAGE_STATS`:**
+     - If **Android Usage Access** is granted, reads retroactive OS usage via `UsageStatsManager.queryEvents()`.
+     - If Android restricts Usage Access on a sideloaded APK, automatically tracks real foreground app durations locally in SQLite using `FocusBlockerService` (`TYPE_WINDOW_STATE_CHANGED` + `ACTION_SCREEN_OFF` flush).
+   - Daily screen time goal bar, Top Apps breakdown, and 7-day bar chart comparing Screen Time vs. Focused Study Time.
 
 2. **Date-Oriented Chapter & Topic Scheduler (`Planner` tab)**
    - Organize **Subjects → Chapters → Topics** with estimated minutes, difficulty (`Easy`/`Medium`/`Hard`), and a **target completion date** per subject.
-   - `StudyScheduler` automatically distributes incomplete topics sequentially across dates from today through each subject's deadline, weighting by urgency and respecting your daily study budget.
+   - `StudyScheduler` distributes incomplete topics sequentially across dates from today through each subject's deadline, weighting by urgency and respecting your daily study budget.
    - 14-day calendar strip, per-subject progress bars, daily required minutes indicator, behind-schedule alerts, and one-tap **Rebalance**.
 
 3. **Inbuilt Gemini AI Study Search (`Gemini AI` tab)**
    - Calls the current Gemini Interactions REST API (`POST https://generativelanguage.googleapis.com/v1beta/interactions`) with model **`gemini-helium`** and optional **`google_search` grounding**.
    - Study modes: **Explain Simply**, **Step-by-Step**, **Quiz Me**, **Summary Notes**.
-   - Renders clickable source citations (`url_citation` annotations), supports multi-turn follow-ups via `previous_interaction_id`, saves search history offline in SQLite, and lets you jump directly from any scheduled topic into AI search.
-   - Enter your Gemini API key inside the in-app **Settings** dialog (stored privately on-device) or optionally in `local.properties` as `GEMINI_API_KEY=...` (git-ignored).
+   - Renders validated clickable source citations (`https`/`http` only), supports multi-turn follow-ups via `previous_interaction_id`, and stores search history offline in SQLite.
+   - Your Gemini API key is encrypted at rest using **Android Keystore (`AES/GCM/NoPadding`)**.
 
-4. **Focus Timer & App Blocker (`Focus` tab)**
+4. **Focus Timer & Privacy-Minimal App Blocker (`Focus` tab)**
    - Real-time app blocker built with a privacy-minimal `AccessibilityService` (`canRetrieveWindowContent="false"`, `typeWindowStateChanged` only — never reads typed text, passwords, messages, or screen contents).
-   - Pick distracting apps from your real installed launchable apps list.
-   - Blocks selected apps during active **Focus Sessions** (backed by a foreground timer service) or once an app exceeds its configured **daily minute limit**.
+   - Blocks selected apps during active **Focus Sessions** (foreground timer service) or once an app exceeds its configured **daily minute limit**.
    - Always exempts System UI, Settings, Launchers, and Phone/Emergency apps so you are never locked out of your device.
 
-## Pre-built Compact APK (~1.1 MB)
+## Security & Privacy Highlights (v1.0.1)
 
-Download the latest signed APK from [GitHub Releases](https://github.com/abhinavnair115-bot/FocusStudy/releases/latest), or build locally:
+- **Encrypted API key storage:** `SecureKeyStore` uses hardware-backed Android Keystore `AES/GCM/NoPadding` (no plaintext key in `SharedPreferences`, no `BuildConfig` API key baked into APKs).
+- **Backups disabled:** `android:allowBackup="false"`, `android:fullBackupContent="false"`, and `data_extraction_rules.xml` exclude preferences and database from cloud backups and device transfers.
+- **HTTPS-only networking:** `network_security_config.xml` blocks cleartext HTTP on all supported versions (API 26+); `GeminiStudyService` disables redirects, enforces a 2 MB response cap, validates `https`/`http` citation URLs, and sanitizes/truncates errors.
+- **Least-privilege CI:** GitHub Actions build job uses `contents: read` only; `contents: write` is scoped strictly to the tag-release job. Optional `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD` secrets enable production signing.
 
-```bash
-gradle assembleRelease   # app/build/outputs/apk/release/app-release.apk (~1.1 MB, R8 shrunk)
-```
+## Download & Install
 
-### Install on Android
-1. Download `FocusStudy-v1.0.0.apk` to your Android phone and open it to install (or run `adb install app/build/outputs/apk/release/app-release.apk`).
-2. **Grant Usage Access** when prompted in the `Today` tab so real screen time and daily app limits work.
-3. **Enable App Blocker (Accessibility)** in the `Focus` tab.
-   - *Android 13+ note for sideloaded APKs:* if the Accessibility toggle is grayed out, open **Settings → Apps → FocusStudy → ⋮ (top right) → Allow restricted settings**, then return to Accessibility settings and turn on **FocusStudy App Blocker**.
-4. **Add your Gemini API key** via the gear/key icon to enable live grounded AI study search.
+Download the latest compact APK (~1.1 MB, R8-shrunk) from [GitHub Releases](https://github.com/abhinavnair115-bot/FocusStudy/releases/latest).
+
+1. Open the APK on your Android phone (or install via `adb install`).
+2. In the **Focus** tab, enable **FocusStudy App Blocker (Accessibility)** — this powers both app blocking **and** local screen-time / daily-limit tracking even when Android blocks Usage Access.
+   - *Android 13+ note:* If a permission toggle says "Restricted setting", open **Settings → Apps → FocusStudy → ⋮ (top right) → Allow restricted settings** (or tap **Open App Info** inside the Focus tab).
+   - *Usage Access is now optional* — if you also want retroactive OS history from before FocusStudy was installed, grant Usage Access after allowing restricted settings.
+3. Add your Gemini API key via the **Settings** icon inside the app.
 
 ## Build from Source
 
 ```bash
-gradle assembleRelease
-# or for an unminified debug build:
-gradle assembleDebug
-```
+# Release build signed with your own keystore via env vars:
+KEYSTORE_FILE=/path/to/release.jks KEYSTORE_PASSWORD=... KEY_ALIAS=... KEY_PASSWORD=... \
+  gradle assembleRelease
 
-Open the `FocusStudyApp` directory in Android Studio to customize or configure your own release keystore.
+# Local dev/test compact APK (opt-in debug signing):
+gradle assembleRelease -PuseDebugSign=true
+```

@@ -136,8 +136,10 @@ fun TodayScreen(
             }
         }
 
-        // Permission Prompt if Usage Access missing
-        if (!state.hasUsagePermission) {
+        val isTrackingActive = state.usageSource != com.focusstudy.app.data.UsageSource.NONE
+
+        // Permission Prompt only if neither Usage Access nor Accessibility Service is active
+        if (!isTrackingActive) {
             item {
                 Card(
                     colors = CardDefaults.cardColors(
@@ -162,18 +164,27 @@ fun TodayScreen(
                         }
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "Grant Usage Access so FocusStudy can measure real daily screen time per app and enforce daily limits.",
+                            text = "Enable FocusStudy's Accessibility Blocker Service to automatically track screen time and enforce daily limits — even if Android restricts Usage Access on sideloaded apps.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                         )
                         Spacer(modifier = Modifier.height(10.dp))
-                        Button(
-                            onClick = {
-                                context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-                            },
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text("Open Usage Access")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                                },
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text("Accessibility")
+                            }
+                            TextButton(
+                                onClick = {
+                                    context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                                }
+                            ) {
+                                Text("Usage Access")
+                            }
                         }
                     }
                 }
@@ -195,13 +206,17 @@ fun TodayScreen(
                     ) {
                         Column {
                             Text(
-                                text = "Today's Screen Time",
+                                text = when (state.usageSource) {
+                                    com.focusstudy.app.data.UsageSource.USAGE_STATS -> "Today's Screen Time"
+                                    com.focusstudy.app.data.UsageSource.ACCESSIBILITY -> "Today's Screen Time • Blocker Service"
+                                    com.focusstudy.app.data.UsageSource.NONE -> "Today's Screen Time"
+                                },
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = if (state.hasUsagePermission) formatDuration(totalScreenMin) else "—",
+                                text = if (isTrackingActive) formatDuration(totalScreenMin) else "—",
                                 style = MaterialTheme.typography.headlineLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -313,8 +328,8 @@ fun TodayScreen(
             }
         }
 
-        // Top Apps Today
-        if (state.hasUsagePermission && state.usageStatsToday.isNotEmpty()) {
+        // Top Apps Today (works with Usage Access OR Accessibility Service fallback)
+        if (state.usageSource != com.focusstudy.app.data.UsageSource.NONE && state.usageStatsToday.isNotEmpty()) {
             item {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(

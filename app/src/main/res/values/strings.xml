@@ -2,5 +2,5 @@
 <resources>
     <string name="app_name">FocusStudy</string>
     <string name="accessibility_service_label">FocusStudy App Blocker</string>
-    <string name="accessibility_service_description">Detects when a distracting app you selected is opened during an active FocusStudy session or after its daily limit is reached, and displays a focus reminder screen so you can return to studying. FocusStudy never reads typed text, passwords, messages, or personal screen contents.</string>
+    <string name="accessibility_service_description">Detects foreground app switches to (1) show a focus reminder screen when a distracting app you selected is opened, and (2) record local screen-time durations on this device when Android Usage Access is unavailable. FocusStudy never reads typed text, passwords, messages, or personal screen contents, and never leaves your device with usage history.</string>
 </resources>

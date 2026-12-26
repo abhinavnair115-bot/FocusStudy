@@ -45,6 +45,7 @@ data class MainUiState(
     val selectedDate: LocalDate = LocalDate.now(),
     val hasUsagePermission: Boolean = false,
     val hasAccessibilityPermission: Boolean = false,
+    val usageSource: com.focusstudy.app.data.UsageSource = com.focusstudy.app.data.UsageSource.NONE,
     val usageStatsToday: List<AppUsageStat> = emptyList(),
     val weeklyUsage: List<DayUsagePoint> = emptyList(),
     val focusedMinutesToday: Int = 0,
@@ -110,7 +111,8 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
             val focusedToday = db.getFocusedMinutesSince(startOfDay)
             val hasUsage = ScreenTimeTracker.hasUsageAccess(app)
             val hasAcc = FocusSessionManager.isAccessibilityServiceEnabled(app)
-            val usageToday = ScreenTimeTracker.getTodayUsageStats(app, rules)
+            val usageSource = ScreenTimeTracker.getActiveUsageSource(app)
+            val usageToday = ScreenTimeTracker.getTodayUsageStats(app, rules, db)
             val weekly = ScreenTimeTracker.getLast7DaysUsage(app, db)
 
             _uiState.update {
@@ -121,6 +123,7 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
                     scheduleSummary = summary,
                     hasUsagePermission = hasUsage,
                     hasAccessibilityPermission = hasAcc,
+                    usageSource = usageSource,
                     usageStatsToday = usageToday,
                     weeklyUsage = weekly,
                     focusedMinutesToday = focusedToday,
@@ -143,7 +146,8 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
             val rules = db.getBlockedApps()
             val hasUsage = ScreenTimeTracker.hasUsageAccess(app)
             val hasAcc = FocusSessionManager.isAccessibilityServiceEnabled(app)
-            val usageToday = ScreenTimeTracker.getTodayUsageStats(app, rules)
+            val usageSource = ScreenTimeTracker.getActiveUsageSource(app)
+            val usageToday = ScreenTimeTracker.getTodayUsageStats(app, rules, db)
             val weekly = ScreenTimeTracker.getLast7DaysUsage(app, db)
             val startOfDay = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
             val focusedToday = db.getFocusedMinutesSince(startOfDay)
@@ -151,6 +155,7 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(
                     hasUsagePermission = hasUsage,
                     hasAccessibilityPermission = hasAcc,
+                    usageSource = usageSource,
                     usageStatsToday = usageToday,
                     weeklyUsage = weekly,
                     focusedMinutesToday = focusedToday,

@@ -15,6 +15,7 @@ import com.focusstudy.app.data.BlockedAppRule
 import com.focusstudy.app.data.DayUsagePoint
 import com.focusstudy.app.data.InstalledAppInfo
 import com.focusstudy.app.data.StudyDatabase
+import com.focusstudy.app.data.UsageSource
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.TextStyle
@@ -41,22 +42,36 @@ object ScreenTimeTracker {
         return mode == AppOpsManager.MODE_ALLOWED
     }
 
+    fun getActiveUsageSource(context: Context): UsageSource = when {
+        hasUsageAccess(context) -> UsageSource.USAGE_STATS
+        FocusSessionManager.isAccessibilityServiceEnabled(context) -> UsageSource.ACCESSIBILITY
+        else -> UsageSource.NONE
+    }
+
     fun getTodayUsageStats(
         context: Context,
-        rules: List<BlockedAppRule>
+        rules: List<BlockedAppRule>,
+        db: StudyDatabase
     ): List<AppUsageStat> {
-        if (!hasUsageAccess(context)) return emptyList()
-
-        val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
         val pm = context.packageManager
-        val startOfDay = LocalDate.now()
-            .atStartOfDay(ZoneId.systemDefault())
-            .toInstant()
-            .toEpochMilli()
-        val now = System.currentTimeMillis()
-
-        val durationsMs = computeForegroundDurations(usm, startOfDay, now)
         val ruleMap = rules.associateBy { it.packageName }
+
+        val durationsMs: Map<String, Long> = when (getActiveUsageSource(context)) {
+            UsageSource.USAGE_STATS -> {
+                val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+                val startOfDay = LocalDate.now()
+                    .atStartOfDay(ZoneId.systemDefault())
+                    .toInstant()
+                    .toEpochMilli()
+                computeForegroundDurations(usm, startOfDay, System.currentTimeMillis())
+            }
+
+            UsageSource.ACCESSIBILITY -> {
+                getLocalUsageDurationsMsToday(db)
+            }
+
+            UsageSource.NONE -> return emptyList()
+        }
 
         return durationsMs.entries
             .mapNotNull { (pkg, ms) ->
@@ -75,16 +90,45 @@ object ScreenTimeTracker {
             .sortedByDescending { it.totalMinutesToday }
     }
 
-    fun getUsageMinutesForPackageToday(context: Context, packageName: String): Int {
-        if (!hasUsageAccess(context)) return 0
-        val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
-        val startOfDay = LocalDate.now()
-            .atStartOfDay(ZoneId.systemDefault())
-            .toInstant()
-            .toEpochMilli()
-        val now = System.currentTimeMillis()
-        val ms = computeForegroundDurations(usm, startOfDay, now)[packageName] ?: 0L
-        return (ms / 60_000L).toInt()
+    fun getUsageMinutesForPackageToday(
+        context: Context,
+        packageName: String,
+        db: StudyDatabase
+    ): Int {
+        return when (getActiveUsageSource(context)) {
+            UsageSource.USAGE_STATS -> {
+                val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+                val startOfDay = LocalDate.now()
+                    .atStartOfDay(ZoneId.systemDefault())
+                    .toInstant()
+                    .toEpochMilli()
+                val ms = computeForegroundDurations(usm, startOfDay, System.currentTimeMillis())[packageName] ?: 0L
+                (ms / 60_000L).toInt()
+            }
+
+            UsageSource.ACCESSIBILITY -> {
+                val ms = getLocalUsageDurationsMsToday(db)[packageName] ?: 0L
+                (ms / 60_000L).toInt()
+            }
+
+            UsageSource.NONE -> 0
+        }
+    }
+
+    private fun getLocalUsageDurationsMsToday(db: StudyDatabase): Map<String, Long> {
+        val today = LocalDate.now().toEpochDay()
+        val totals = db.getAppUsageSecondsForDay(today)
+            .mapValues { (_, sec) -> sec * 1000L }
+            .toMutableMap()
+
+        // Include live in-flight foreground session
+        val activePkg = FocusBlockerService.currentForegroundPackage
+        val activeSince = FocusBlockerService.currentForegroundSinceMs
+        if (!activePkg.isNullOrBlank() && activeSince > 0L) {
+            val extraMs = (System.currentTimeMillis() - activeSince).coerceIn(0L, 4 * 60 * 60 * 1000L)
+            totals[activePkg] = (totals[activePkg] ?: 0L) + extraMs
+        }
+        return totals
     }
 
     fun getLast7DaysUsage(context: Context, db: StudyDatabase): List<DayUsagePoint> {
@@ -94,37 +138,62 @@ object ScreenTimeTracker {
         val sinceMillis = sevenDaysAgo.atStartOfDay(zone).toInstant().toEpochMilli()
         val studyByDay = db.getFocusedMinutesByDay(sinceMillis)
 
-        if (!hasUsageAccess(context)) {
-            return (0..6).map { offset ->
-                val date = sevenDaysAgo.plusDays(offset.toLong())
-                DayUsagePoint(
-                    date = date,
-                    label = date.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault()).take(2),
-                    totalMinutes = 0,
-                    studyMinutes = studyByDay[date] ?: 0
-                )
+        return when (getActiveUsageSource(context)) {
+            UsageSource.USAGE_STATS -> {
+                val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+                (0..6).map { offset ->
+                    val date = sevenDaysAgo.plusDays(offset.toLong())
+                    val start = date.atStartOfDay(zone).toInstant().toEpochMilli()
+                    val end = if (date == today) {
+                        System.currentTimeMillis()
+                    } else {
+                        date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+                    }
+                    val totalMs = computeForegroundDurations(usm, start, end)
+                        .filterKeys { !isSystemNoise(it) }
+                        .values
+                        .sum()
+                    DayUsagePoint(
+                        date = date,
+                        label = date.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault()).take(2),
+                        totalMinutes = (totalMs / 60_000L).toInt(),
+                        studyMinutes = studyByDay[date] ?: 0
+                    )
+                }
             }
-        }
 
-        val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
-        return (0..6).map { offset ->
-            val date = sevenDaysAgo.plusDays(offset.toLong())
-            val start = date.atStartOfDay(zone).toInstant().toEpochMilli()
-            val end = if (date == today) {
-                System.currentTimeMillis()
-            } else {
-                date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            UsageSource.ACCESSIBILITY -> {
+                val dbTotals = db.getDailyAppUsageTotalsSince(sevenDaysAgo.toEpochDay())
+                val activeSince = FocusBlockerService.currentForegroundSinceMs
+                val activePkg = FocusBlockerService.currentForegroundPackage
+                val liveExtraSec = if (!activePkg.isNullOrBlank() && !isSystemNoise(activePkg) && activeSince > 0L) {
+                    ((System.currentTimeMillis() - activeSince) / 1000L).coerceIn(0L, 4 * 60 * 60L)
+                } else {
+                    0L
+                }
+                (0..6).map { offset ->
+                    val date = sevenDaysAgo.plusDays(offset.toLong())
+                    val sec = (dbTotals[date.toEpochDay()] ?: 0L) + if (date == today) liveExtraSec else 0L
+                    DayUsagePoint(
+                        date = date,
+                        label = date.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault()).take(2),
+                        totalMinutes = (sec / 60L).toInt(),
+                        studyMinutes = studyByDay[date] ?: 0
+                    )
+                }
             }
-            val totalMs = computeForegroundDurations(usm, start, end)
-                .filterKeys { !isSystemNoise(it) }
-                .values
-                .sum()
-            DayUsagePoint(
-                date = date,
-                label = date.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault()).take(2),
-                totalMinutes = (totalMs / 60_000L).toInt(),
-                studyMinutes = studyByDay[date] ?: 0
-            )
+
+            UsageSource.NONE -> {
+                (0..6).map { offset ->
+                    val date = sevenDaysAgo.plusDays(offset.toLong())
+                    DayUsagePoint(
+                        date = date,
+                        label = date.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault()).take(2),
+                        totalMinutes = 0,
+                        studyMinutes = studyByDay[date] ?: 0
+                    )
+                }
+            }
         }
     }
 
@@ -155,7 +224,6 @@ object ScreenTimeTracker {
                 }
             }
         }
-        // Account for currently active foreground app
         lastResumed.forEach { (pkg, start) ->
             if (endMillis > start) {
                 val delta = (endMillis - start).coerceAtMost(2 * 60 * 60 * 1000L)

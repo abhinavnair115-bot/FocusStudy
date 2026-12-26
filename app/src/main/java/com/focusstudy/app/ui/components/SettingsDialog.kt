@@ -49,7 +49,7 @@ fun SettingsDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Text(
-                    text = "Stored only on your device. Create a free key in Google AI Studio.",
+                    text = "Encrypted with Android Keystore (AES-256-GCM) and stored only on your device.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

@@ -2,23 +2,34 @@ package com.focusstudy.app.data
 
 import android.content.Context
 import android.content.SharedPreferences
-import com.focusstudy.app.BuildConfig
 
-class PreferencesManager(context: Context) {
+class PreferencesManager(private val context: Context) {
 
     private val prefs: SharedPreferences =
         context.getSharedPreferences("focusstudy_prefs", Context.MODE_PRIVATE)
 
-    fun getGeminiApiKey(): String {
-        val saved = prefs.getString(KEY_GEMINI_API_KEY, "")?.trim().orEmpty()
-        return saved.ifEmpty { BuildConfig.GEMINI_API_KEY.trim() }
+    init {
+        migrateLegacyPlaintextApiKey()
     }
 
+    private fun migrateLegacyPlaintextApiKey() {
+        val legacy = prefs.getString(KEY_LEGACY_GEMINI_API_KEY, null)
+        if (!legacy.isNullOrBlank()) {
+            runCatching { SecureKeyStore.saveApiKey(context, legacy) }
+            prefs.edit().remove(KEY_LEGACY_GEMINI_API_KEY).apply()
+        } else if (legacy != null) {
+            prefs.edit().remove(KEY_LEGACY_GEMINI_API_KEY).apply()
+        }
+    }
+
+    fun getGeminiApiKey(): String =
+        runCatching { SecureKeyStore.loadApiKey(context) }.getOrDefault("")
+
     fun hasCustomApiKey(): Boolean =
-        !prefs.getString(KEY_GEMINI_API_KEY, "").isNullOrBlank()
+        runCatching { SecureKeyStore.hasApiKey(context) }.getOrDefault(false)
 
     fun setGeminiApiKey(key: String) {
-        prefs.edit().putString(KEY_GEMINI_API_KEY, key.trim()).apply()
+        SecureKeyStore.saveApiKey(context, key)
     }
 
     fun getDailyScreenTimeGoalMinutes(): Int =
@@ -73,7 +84,7 @@ class PreferencesManager(context: Context) {
     fun markSeeded() { prefs.edit().putBoolean(KEY_SEEDED, true).apply() }
 
     companion object {
-        private const val KEY_GEMINI_API_KEY = "gemini_api_key"
+        private const val KEY_LEGACY_GEMINI_API_KEY = "gemini_api_key"
         private const val KEY_SCREEN_TIME_GOAL = "daily_screen_time_goal_min"
         private const val KEY_STUDY_GOAL = "daily_study_goal_min"
         private const val KEY_WEB_GROUNDING = "web_grounding_enabled"

@@ -90,10 +90,26 @@ class StudyDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, null,
             )
             """.trimIndent()
         )
+        createDailyUsageTable(db)
+    }
+
+    private fun createDailyUsageTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS daily_app_usage (
+                epoch_day INTEGER NOT NULL,
+                package_name TEXT NOT NULL,
+                duration_seconds INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY(epoch_day, package_name)
+            )
+            """.trimIndent()
+        )
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Initial schema version 1
+        if (oldVersion < 2) {
+            createDailyUsageTable(db)
+        }
     }
 
     fun seedSampleDataIfNeeded(prefs: PreferencesManager) {
@@ -398,8 +414,48 @@ class StudyDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, null,
         writableDatabase.delete("search_history", null, null)
     }
 
+    // ---- Local App Usage Fallback (recorded by FocusBlockerService when Usage Access is unavailable) ----
+    fun addAppUsageSeconds(epochDay: Long, packageName: String, seconds: Long) {
+        if (seconds <= 0L) return
+        writableDatabase.execSQL(
+            """
+            INSERT INTO daily_app_usage (epoch_day, package_name, duration_seconds)
+            VALUES (?, ?, ?)
+            ON CONFLICT(epoch_day, package_name)
+            DO UPDATE SET duration_seconds = duration_seconds + excluded.duration_seconds
+            """.trimIndent(),
+            arrayOf<Any>(epochDay, packageName, seconds)
+        )
+    }
+
+    fun getAppUsageSecondsForDay(epochDay: Long): Map<String, Long> {
+        val map = mutableMapOf<String, Long>()
+        readableDatabase.rawQuery(
+            "SELECT package_name, duration_seconds FROM daily_app_usage WHERE epoch_day = ?",
+            arrayOf(epochDay.toString())
+        ).use { c ->
+            while (c.moveToNext()) {
+                map[c.getString(0)] = c.getLong(1)
+            }
+        }
+        return map
+    }
+
+    fun getDailyAppUsageTotalsSince(sinceEpochDay: Long): Map<Long, Long> {
+        val map = mutableMapOf<Long, Long>()
+        readableDatabase.rawQuery(
+            "SELECT epoch_day, SUM(duration_seconds) FROM daily_app_usage WHERE epoch_day >= ? GROUP BY epoch_day",
+            arrayOf(sinceEpochDay.toString())
+        ).use { c ->
+            while (c.moveToNext()) {
+                map[c.getLong(0)] = c.getLong(1)
+            }
+        }
+        return map
+    }
+
     companion object {
         private const val DB_NAME = "focusstudy.db"
-        private const val DB_VERSION = 1
+        private const val DB_VERSION = 2
     }
 }

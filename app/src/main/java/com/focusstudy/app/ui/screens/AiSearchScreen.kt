@@ -290,8 +290,10 @@ fun AiSearchScreen(
                     SearchAnswerCard(
                         msg = msg,
                         onOpenUrl = { url ->
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            if (com.focusstudy.app.service.GeminiStudyService.isSafeWebUrl(url)) {
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                }
                             }
                         },
                         onFollowUp = {

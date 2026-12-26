@@ -21,6 +21,12 @@ enum class AppCategory(val label: String) {
     OTHER("Other")
 }
 
+enum class UsageSource(val label: String) {
+    USAGE_STATS("Android Usage Access"),
+    ACCESSIBILITY("FocusStudy Blocker Service"),
+    NONE("Not enabled")
+}
+
 enum class StudyMode(val label: String, val instructionHint: String) {
     EXPLAIN("Explain Simply", "Explain clearly using plain language and a real-world analogy suitable for a student."),
     STEPS("Step-by-Step", "Break the explanation into numbered, easy-to-follow steps with key formulas or definitions highlighted."),
